@@ -1,125 +1,24 @@
-#
-# RTL9617C 源码仓库自动编译流水线（基于 P3TERX/Actions-OpenWrt 模板改造）
-#
-# 本 workflow 运行在 crysister/rtl9617c-immortalwrt 源码仓库内：
-#   - 任意分支 push 自动编译当前提交（使用提交里的 configs/ 与 diy-part*.sh）
-#   - 也支持 Actions 页面 workflow_dispatch 手动选择机型和参数
-#   - 编译产物上传 Artifact，并按配置发布到本仓库 Release
-#
-# This is free software, licensed under the MIT License.
-#
-
-name: RTL9617C ImmortalWrt Builder
-
+name: PT1500-H01 PassWall2
 on:
   push:
-    branches:
-      - '**'
-  repository_dispatch:
+    branches: [pt1500-h01-passwall2]
   workflow_dispatch:
-    inputs:
-      soc:
-        description: 'SoC 平台'
-        required: true
-        default: 'rtl9617c'
-        type: choice
-        options:
-          - rtl9617c
-      profile:
-        description: '机型（常用机型直接选；all=全部机型）'
-        required: true
-        default: 'youhua_pt1500_h10_2p5g'
-        type: choice
-        options:
-          # ---- rtl9617c ----
-          - youhua_pt1500_h10_2p5g
-          - youhua_pt1500_h01_2p5g
-          - youhua_pt1570_h10_cu_2p5g
-          - youhua_pt1570_h10_ct_2p5g
-          - tianyi_tyfza1_2p5g
-          - tianyi_tyfca1_2p5g
-          - youhua_pt1570_r10_4ge
-          - tianyi_tyfza1_4ge
-          - tianyi_tyfza1_2p5g_asic
-          - tianyi_tyfza1_4ge_asic
-          # ---- 全部 ----
-          - all
-      profile_custom:
-        description: '机型（自定义，填了则覆盖上面的选择；一般留空）'
-        required: false
-        default: ''
-      config_file:
-        description: '使用的配置文件（一般留 auto）'
-        required: false
-        default: 'auto'
-      upload_release:
-        description: '发布到 Release'
-        required: true
-        default: 'true'
-        type: choice
-        options:
-          - 'true'
-          - 'false'
-      reuse_toolchain:
-        description: '复用工具链（工具链没变就直接沿用缓存，省 20~40 分钟）'
-        required: true
-        default: 'true'
-        type: choice
-        options:
-          - 'true'
-          - 'false'
-
-# =========================================================
-# 机型表（与上面 profile 下拉的 options 一一对应，改机型时两处一起改）
-#
-#   rtl9617c/generic（10 个）:
-#     youhua_pt1500_h10_2p5g    （友华 PT1500-H10 2.5G，含原生 FXS 电话口）
-#     youhua_pt1500_h01_2p5g    （友华 PT1500-H01 2.5G，无电话口）
-#     youhua_pt1570_h10_cu_2p5g （友华 PT1570-H10-CU 2.5G，Wi-Fi 6 + WFO + FXS）
-#     youhua_pt1570_h10_ct_2p5g （友华 PT1570-H10-CT 2.5G，Wi-Fi 6 + WFO + FXS）
-#     tianyi_tyfza1_2p5g        （天邑 TYFZA1 2.5G FPGA，Wi-Fi 6 + WFO + FXS + FTTR）
-#     tianyi_tyfca1_2p5g        （天邑 TYFCA1 2.5G GPON ONT / RTL9607DM，Wi-Fi 6）
-#     youhua_pt1570_r10_4ge     （友华 PT1570-R10 4GE，Wi-Fi 6 + WFO）
-#     tianyi_tyfza1_4ge         （天邑 TYFZA1 4GE FPGA 版，Wi-Fi 6 + WFO + FXS + FTTR）
-#     tianyi_tyfza1_2p5g_asic   （天邑 TYFZA1 2.5G ASIC / UMM1001M 版，Wi-Fi 6 + WFO + FXS + FTTR）
-#     tianyi_tyfza1_4ge_asic    （天邑 TYFZA1 4GE ASIC / UMM1001M 版，Wi-Fi 6 + WFO + FXS + FTTR）
-#
-# ⚠ 上游新增机型时，这里、profile.options 和下面的 ALLOWED 都要补，
-#   否则下拉里选不到 / 校验会被拒。
-# =========================================================
-
+permissions:
+  contents: read
 env:
-  BUILD_ROOT: /workdir
-  # 当前源码仓库与触发本次构建的分支（仅用于日志 / Release 说明）
+  PROFILE: youhua_pt1500_h01_2p5g
+  SOC: rtl9617c
+  CONFIG_NAME: auto
+  TZ: Asia/Shanghai
+  REUSE_TOOLCHAIN: 'true'
+  UPLOAD_FIRMWARE: 'true'
   SOURCE: ${{ github.repository }}
   REPO_URL: ${{ github.server_url }}/${{ github.repository }}
   REPO_BRANCH: ${{ github.ref_name }}
-
   FEEDS_CONF: ''
   CONFIG_FILE: .config
   DIY_P1_SH: diy-part1.sh
   DIY_P2_SH: diy-part2.sh
-
-  SOC: ${{ github.event.inputs.soc || 'rtl9617c' }}
-  # 机型：下拉选择优先，profile_custom 填了则覆盖（用于 all 之外的临时机型）
-  PROFILE: ${{ github.event.inputs.profile_custom || github.event.inputs.profile || 'youhua_pt1500_h10_2p5g' }}
-  CONFIG_NAME: ${{ github.event.inputs.config_file || 'auto' }}
-
-  UPLOAD_BIN_DIR: false
-  UPLOAD_FIRMWARE: true
-  UPLOAD_RELEASE: ${{ github.event.inputs.upload_release || 'true' }}
-  # 复用工具链：true = 工具链没变就吃缓存（默认）；false = 忽略缓存强制重编工具链
-  REUSE_TOOLCHAIN: ${{ github.event.inputs.reuse_toolchain || 'true' }}
-
-  TZ: Asia/Shanghai
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
-
-# GITHUB_TOKEN 权限显式声明：本仓库默认是 read（新建仓库的 GitHub 默认值），
-# 不写这一段的话 release 上传会报 Resource not accessible by integration。
-permissions:
-  contents: write   # 建 release / 传 assets / 打 tag
-  actions: write    # 删除旧 workflow run
 jobs:
   build:
     # ponwrt 走 ImmortalWrt 主线（内核 6.18），用 24.04 而非模板默认的 22.04：
@@ -206,6 +105,7 @@ jobs:
       run: |
         cd openwrt
         ./scripts/feeds install -a
+        ./scripts/feeds install -a -f -p pwpackages
         if [ -d feeds/rtl9617c ]; then
           ./scripts/feeds install -a -f -p rtl9617c
         fi
@@ -735,6 +635,7 @@ jobs:
         cd openwrt
         echo "$(nproc) thread compile"
         make -j$(nproc) || make -j1 || make -j1 V=s
+        bash .github/check-h01.sh
         echo "status=success" >> "$GITHUB_OUTPUT"
         # 只认「设备选择」行：CONFIG_TARGET_DEVICE_<conf>_DEVICE_<profile>=y
         # 旧写法 '^CONFIG_TARGET.*DEVICE.*=y' 会把 CONFIG_TARGET_PER_DEVICE_ROOTFS=y 也匹配进来，
@@ -782,13 +683,6 @@ jobs:
       if: (!cancelled())
       run: df -hT
 
-    - name: Upload bin directory
-      uses: actions/upload-artifact@main
-      if: steps.compile.outputs.status == 'success' && env.UPLOAD_BIN_DIR == 'true'
-      with:
-        name: RTL9617C_bin${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
-        path: bin
-
     - name: Organize files
       id: organize
       if: steps.compile.outputs.status == 'success' && env.UPLOAD_FIRMWARE == 'true' && !cancelled()
@@ -804,59 +698,3 @@ jobs:
       with:
         name: RTL9617C_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
         path: ${{ env.FIRMWARE }}
-
-    - name: Generate release tag
-      id: tag
-      if: steps.compile.outputs.status == 'success' && env.UPLOAD_RELEASE == 'true' && !cancelled()
-      run: |
-        echo "release_tag=rtl9617c-$(date +"%Y.%m.%d-%H%M")" >> "$GITHUB_OUTPUT"
-        {
-          echo "RTL9617C ImmortalWrt ${SOC} / ${PROFILE}"
-          echo ""
-          echo "- 源码: ${SOURCE}@${REPO_BRANCH}"
-          echo "- SoC: \`${SOC}\`"
-          echo "- 机型: \`${PROFILE}\`"
-          echo "- 构建: $(date +'%Y-%m-%d %H:%M:%S %Z')"
-        } > release.txt
-        echo "status=success" >> "$GITHUB_OUTPUT"
-
-    - name: Upload firmware to release
-      uses: softprops/action-gh-release@master
-      if: steps.tag.outputs.status == 'success' && !cancelled()
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        tag_name: ${{ steps.tag.outputs.release_tag }}
-        body_path: release.txt
-        files: ${{ env.FIRMWARE }}/*
-
-    - name: Delete workflow runs
-      if: (!cancelled())
-      uses: Mattraks/delete-workflow-runs@main
-      with:
-        retain_days: 0
-        keep_minimum_runs: 2
-
-    # 原来用 dev-drprasad/delete-older-releases@master，但它的 action.yml
-    # 至今还是 `using: node20` → 每次发版都吃一条 Node 20 弃用警告。
-    # 上游长期没跟进，改成 runner 自带的 gh CLI，行为等价：
-    #   keep_latest: 3  → 只留最新 3 个
-    #   delete_tags: true → --cleanup-tag 连 tag 一起删
-    - name: Remove old Releases
-      if: env.UPLOAD_RELEASE == 'true' && !cancelled()
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      run: |
-        echo "现有 release："
-        gh release list --limit 100
-        # 落文件再 while read：管道会进子 shell；且 `[ -z "$x" ] && continue`
-        # 在 bash -e 下整条返回 1 会直接杀脚本，必须写成 if。
-        gh release list --limit 100 --json tagName,createdAt \
-          --jq 'sort_by(.createdAt) | reverse | .[3:] | .[].tagName' > /tmp/old-tags.txt
-        while IFS= read -r tag; do
-          if [ -z "$tag" ]; then
-            continue
-          fi
-          echo "删除旧 release: $tag"
-          gh release delete "$tag" --yes --cleanup-tag || echo "警告：$tag 删除失败，跳过"
-        done < /tmp/old-tags.txt

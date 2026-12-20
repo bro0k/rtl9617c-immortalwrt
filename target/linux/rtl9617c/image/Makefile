@@ -50,7 +50,7 @@ define Device/youhua_pt1500_h01_2p5g
   DEVICE_VARIANT := 2.5G
   SUPPORTED_DEVICES := youhua,pt1500-h01-2p5g
   DEVICE_DTS := rtl9617c-pt1500-h01-2p5g
-  DEVICE_PACKAGES := $(RTL9617C_COMMON_PACKAGES)
+  DEVICE_PACKAGES := $(filter-out omcproxy,$(RTL9617C_COMMON_PACKAGES))
 endef
 TARGET_DEVICES += youhua_pt1500_h01_2p5g
 

@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+kernels=(build_dir/target-*/linux-rtl9617c_generic/linux-6.18*/.config)
+for key in BPF BPF_SYSCALL BPF_JIT CGROUP_BPF DEBUG_INFO_BTF NET_NS NET_SCHED NET_CLS_ACT NET_XGRESS FUNCTION_TRACER DYNAMIC_FTRACE; do
+  grep -Fxq "CONFIG_${key}=y" "${kernels[0]}" || { echo "Missing kernel $key"; exit 1; }
+done
 cd bin/targets/rtl9617c/generic
 images=(*pt1500*h01*sysupgrade.itb)
 test -s "${images[0]}"
@@ -7,7 +11,7 @@ manifests=(*pt1500*h01*.manifest)
 test -s "${manifests[0]}"
 list=$(mktemp)
 awk '{print $1}' "${manifests[0]}" > "$list"
-for pkg in dnsmasq-full luci-app-passwall2 xray-core rtl9617c-pon-control rtl9617c-pe-offload; do
+for pkg in honk luci-app-honk kmod-sched-bpf kmod-veth v2ray-geoip v2ray-geosite dnsmasq-full luci-app-passwall2 xray-core rtl9617c-pon-control rtl9617c-pe-offload; do
   grep -Fxq "$pkg" "$list" || { echo "Missing $pkg"; exit 1; }
 done
 if grep -E '^(dnsmasq|omcproxy|rtp2httpd)$|rtl9617c-(qos|iptv|fxs)|zerotier|frpc' "$list"; then

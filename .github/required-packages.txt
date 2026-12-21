@@ -109,3 +109,9 @@ xray-core
 !rtl9617c-iptv-msd
 !rtp2httpd
 !zerotier
+honk
+luci-app-honk
+kmod-sched-bpf
+kmod-veth
+v2ray-geoip
+v2ray-geosite

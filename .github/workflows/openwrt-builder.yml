@@ -1,7 +1,7 @@
-name: PT1500-H01 PassWall2
+name: PT1500-H01 PassWall2 + Honk
 on:
   push:
-    branches: [pt1500-h01-passwall2]
+    branches: [pt1500-h01-passwall2-honk]
   workflow_dispatch:
 permissions:
   contents: read
@@ -342,6 +342,9 @@ jobs:
     # =========================================================
     - name: 校验关键包
       run: |
+        for key in DEBUG_INFO_BTF CGROUP_BPF NET_NS FUNCTION_TRACER DYNAMIC_FTRACE; do
+          grep -Fxq "CONFIG_KERNEL_${key}=y" .config || { echo "::error::Missing KERNEL_$key"; exit 1; }
+        done
         LIST="${{ github.workspace }}/.github/required-packages.txt"
         if [ ! -f "$LIST" ]; then
           echo "::error::缺少 ${LIST}（每个分支必须各有一份）"
@@ -696,5 +699,5 @@ jobs:
       uses: actions/upload-artifact@main
       if: steps.organize.outputs.status == 'success' && !cancelled()
       with:
-        name: RTL9617C_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
+        name: RTL9617C_PassWall2_Honk${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
         path: ${{ env.FIRMWARE }}

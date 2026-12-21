@@ -92,6 +92,7 @@ jobs:
       run: |
         cd openwrt
         ./scripts/feeds update -a
+        sh .github/fix-honk.sh feeds/honkfeed/honk/files/control.sh
         # crysister/rtl9617c-packages 以 git submodule 聚合 10 个子仓库，确保递归拉齐
         if [ -f feeds/rtl9617c/.gitmodules ]; then
           (cd feeds/rtl9617c && git submodule update --init --recursive)

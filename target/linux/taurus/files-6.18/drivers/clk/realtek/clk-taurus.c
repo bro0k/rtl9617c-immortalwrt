@@ -203,7 +203,10 @@ static const struct taurus_pll_param taurus_pll_param_table[] = {
 	{ .pll = 46, .prediv = 5, .divn = 230, },
 	{ .pll = 48, .prediv = 5, .divn = 240, },
 	{ .pll = 50, .prediv = 5, .divn = 250, },
+	{ .pll = 52, .prediv = 3, .divn = 156, },
+	{ .pll = 54, .prediv = 3, .divn = 162, },
 	{ .pll = 56, .prediv = 3, .divn = 168, },
+	{ .pll = 60, .prediv = 3, .divn = 180, },
 	{ .pll = 64, .prediv = 3, .divn = 192, },
 	{ .pll = 72, .prediv = 3, .divn = 216, },
 	{ .pll = 80, .prediv = 2, .divn = 160, },
@@ -233,6 +236,13 @@ static const struct taurus_cpu_strap_speed taurus_cpu_rate_table[] = {
 	{ .pll = 44, .div = 1, },
 	{ .pll = 46, .div = 1, },
 	{ .pll = 48, .div = 1, },
+	/* H01 experimental turbo OPPs only. Never change the strap table. */
+	{ .pll = 50, .div = 1, },
+	{ .pll = 52, .div = 1, },
+	{ .pll = 54, .div = 1, },
+	{ .pll = 56, .div = 1, },
+	{ .pll = 60, .div = 1, },
+	{ .pll = 64, .div = 1, },
 };
 
 static const struct taurus_clk_param pll_cpll     = { TAURUS_CLK_PLL, TAURUS_REG_CPLL0 };
@@ -1144,6 +1154,8 @@ static int taurus_clk_cpu_daemon(struct device_node *np,
 	}
 
 	clk_set_min_rate(cpu_clk, min_rate);
+	if (!of_machine_is_compatible("youhua,pt1500-h01-2p5g"))
+		max_rate = min(max_rate, 48UL * ref_rate);
 	clk_set_max_rate(cpu_clk, max_rate);
 	taurus_cpu_clk_dev = cpud;
 

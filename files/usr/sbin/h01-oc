@@ -1,0 +1,57 @@
+#!/bin/sh
+# Manual, non-persistent experimental CPU boost for H01.
+set -eu
+root=/sys/devices/system/cpu/cpufreq
+p=$root/policy0
+fail() { echo "$*" >&2; exit 1; }
+case ${1:-} in
+  status|'') for k in scaling_governor scaling_cur_freq scaling_max_freq scaling_boost_frequencies; do
+    echo "$k: $(cat "$p/$k")"
+  done; echo "boost: $(cat "$root/boost")"; exit 0 ;;
+  1250|1300|1350|1400|1500|1600) target=$(( $1 * 1000 )) ;;
+  *) fail 'h01-oc status | h01-oc <1250|1300|1350|1400|1500|1600> --test' ;;
+esac
+[ "${2:-}" = --test ] || fail 'Experimental, may hang or reboot. Append --test for 60 seconds.'
+[ "$(cat /tmp/sysinfo/board_name)" = youhua,pt1500-h01-2p5g ] || fail 'Wrong board'
+[ "$(cat "$p/scaling_governor")" = userspace ] || fail 'Requires userspace governor'
+grep -qw "$target" "$p/scaling_boost_frequencies" || fail 'Not a boost OPP'
+temp=
+for zone in /sys/class/thermal/thermal_zone*; do
+  [ "$(cat "$zone/type")" != cpu-thermal ] || temp=$zone/temp
+done
+check_temp() {
+  t=$(cat "$temp") || fail 'CPU temperature unavailable'
+  case $t in ''|*[!0-9]*) fail 'Invalid temperature' ;; esac
+  [ "$t" -gt 0 ] && [ "$t" -lt 80000 ] || fail "Temperature limit or invalid reading: $t"
+}
+check_temp
+mkdir /tmp/h01-oc.lock || fail 'Already testing'
+trap 'rmdir /tmp/h01-oc.lock' EXIT
+[ "$(cat "$root/boost")" = 0 ] || fail 'Boost already enabled'
+old=$(cat "$p/scaling_cur_freq")
+cap=$(cat "$p/scaling_max_freq")
+[ "$old" -le "$cap" ] && [ "$cap" -le 1200000 ] || fail 'Unexpected initial frequency'
+restore() {
+  trap '' HUP INT TERM
+  set +e
+  echo "$old" > "$p/scaling_setspeed"
+  echo 0 > "$root/boost"
+  echo "$cap" > "$p/scaling_max_freq"
+  rmdir /tmp/h01-oc.lock
+  [ "$(cat "$root/boost")" = 0 ] && [ "$(cat "$p/scaling_max_freq")" = "$cap" ] && [ "$(cat "$p/scaling_cur_freq")" = "$old" ] || fail 'Restore failed. Check CPU settings immediately.'
+  echo "Restored $old kHz"
+}
+trap restore EXIT
+trap 'exit 1' HUP INT TERM
+echo 1 > "$root/boost"
+sleep 1
+echo "$target" > "$p/scaling_max_freq"
+echo "$target" > "$p/scaling_setspeed"
+i=0
+while [ "$i" -lt 60 ]; do
+  check_temp
+  [ "$(cat "$p/scaling_cur_freq")" = "$target" ] || fail 'Frequency mismatch'
+  echo "$target kHz, $t mC"
+  sleep 1
+  i=$((i+1))
+done

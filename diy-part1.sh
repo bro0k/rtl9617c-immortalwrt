@@ -275,7 +275,6 @@ fi
 # ---------------------------------------------------------
 ADD_ZEROTIER_LUCI="${ADD_ZEROTIER_LUCI:-true}"  # luci-app-zerotier（若上游 feeds 已用 immortalwrt/luci 则自动跳过防撞车）
 
-ADD_PASSWALL2="${ADD_PASSWALL2:-false}"   # luci-app-passwall2
 ADD_OPENCLASH="${ADD_OPENCLASH:-false}"   # luci-app-openclash ⚠ 依赖 Ruby/Rust，编译极慢
 ADD_MOSDNS="${ADD_MOSDNS:-false}"         # luci-app-mosdns
 ADD_LUCKY="${ADD_LUCKY:-false}"           # luci-app-lucky（DDNS + 反向代理）
@@ -313,20 +312,6 @@ if [ "$ADD_ZEROTIER_LUCI" = "true" ]; then
       exit 1
     fi
     rm -rf "$ZT_TMP"
-  fi
-fi
-
-# ---------------------------------------------------------
-# passwall2
-# ---------------------------------------------------------
-if [ "$ADD_PASSWALL2" = "true" ]; then
-  if ! clone https://github.com/Openwrt-Passwall/openwrt-passwall2 "$PKG_DIR/openwrt-passwall2" main; then
-    echo "::error::openwrt-passwall2 拉取失败"
-    exit 1
-  fi
-  if ! clone https://github.com/xiaorouji/openwrt-passwall-packages "$PKG_DIR/openwrt-passwall-packages" main; then
-    echo "::error::openwrt-passwall-packages 拉取失败"
-    exit 1
   fi
 fi
 

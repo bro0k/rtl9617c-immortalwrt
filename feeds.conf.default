@@ -9,6 +9,4 @@ src-git rtl9617c_toys https://github.com/crysister/rtl9617c-toys.git;main
 #src-git targets https://github.com/openwrt/targets.git
 #src-git oldpackages http://git.openwrt.org/packages.git
 #src-link custom /usr/src/openwrt/custom-feed
-src-git pwpackages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git^bebbcc24c9d6b2736763d0b35f478ca294d4d52c
-src-git pw2 https://github.com/Openwrt-Passwall/openwrt-passwall2.git^5f3a8d7536e8acaababf856ed237cffbae52af1f
 src-git honkfeed https://github.com/kenzok8/openwrt-honk.git^ef86bcb33cfb32fdc82f1735c5dfe8a9d63398eb

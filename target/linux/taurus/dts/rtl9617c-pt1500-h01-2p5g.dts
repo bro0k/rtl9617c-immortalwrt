@@ -13,36 +13,30 @@
 	status = "disabled";
 };
 
-/* Fixed 0.92 V rail. Only expose these via explicit cpufreq boost. */
+/* H01 experimental OPPs on the existing fixed 0.92 V rail. */
 &cpu_opp {
 	opp-1250000000 {
 		opp-hz = /bits/ 64 <1250000000>;
 		clock-latency-ns = <20000000>;
-		turbo-mode;
 	};
 	opp-1300000000 {
 		opp-hz = /bits/ 64 <1300000000>;
 		clock-latency-ns = <20000000>;
-		turbo-mode;
 	};
 	opp-1350000000 {
 		opp-hz = /bits/ 64 <1350000000>;
 		clock-latency-ns = <20000000>;
-		turbo-mode;
 	};
 	opp-1400000000 {
 		opp-hz = /bits/ 64 <1400000000>;
 		clock-latency-ns = <20000000>;
-		turbo-mode;
 	};
 	opp-1500000000 {
 		opp-hz = /bits/ 64 <1500000000>;
 		clock-latency-ns = <20000000>;
-		turbo-mode;
 	};
 	opp-1600000000 {
 		opp-hz = /bits/ 64 <1600000000>;
 		clock-latency-ns = <20000000>;
-		turbo-mode;
 	};
 };

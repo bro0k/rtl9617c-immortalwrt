@@ -236,7 +236,7 @@ static const struct taurus_cpu_strap_speed taurus_cpu_rate_table[] = {
 	{ .pll = 44, .div = 1, },
 	{ .pll = 46, .div = 1, },
 	{ .pll = 48, .div = 1, },
-	/* H01 experimental turbo OPPs only. Never change the strap table. */
+	/* H01 experimental OPPs only. Never change the strap table. */
 	{ .pll = 50, .div = 1, },
 	{ .pll = 52, .div = 1, },
 	{ .pll = 54, .div = 1, },

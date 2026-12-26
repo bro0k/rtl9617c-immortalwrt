@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-kernels=(build_dir/target-*/linux-rtl9617c_generic/linux-6.18*/.config)
+kernels=(build_dir/target-*/linux-taurus_generic/linux-6.18*/.config)
 for key in BPF BPF_SYSCALL BPF_JIT CGROUP_BPF DEBUG_INFO_BTF NET_NS NET_SCHED NET_CLS_ACT NET_XGRESS FUNCTION_TRACER DYNAMIC_FTRACE; do
   grep -Fxq "CONFIG_${key}=y" "${kernels[0]}" || { echo "Missing kernel $key"; exit 1; }
 done
-cd bin/targets/rtl9617c/generic
+cd bin/targets/taurus/generic
 images=(*pt1500*h01*sysupgrade.itb)
 test -s "${images[0]}"
 manifests=(*pt1500*h01*.manifest)

@@ -1,0 +1,40 @@
+#!/bin/sh
+# Opt-in aggregate syscall histograms, no payloads or per-event log.
+# Do not sum both legs as traffic: socket->pipe->socket counts bytes twice.
+set -eu
+duration=${1:-30}
+case "$duration" in ''|*[!0-9]*) exit 2;; esac
+[ "$duration" -gt 0 ] && [ "$duration" -le 300 ] || exit 2
+pid=$(pidof honk-core)
+case "$pid" in ''|*[!0-9]*) echo "Expected one honk-core PID" >&2; exit 1;; esac
+base=/sys/kernel/tracing
+[ -d "$base/instances" ] || base=/sys/kernel/debug/tracing
+[ -d "$base/instances" ] || { echo "Mount tracefs first" >&2; exit 1; }
+dir="$base/instances/h01-splice-$$"
+event="$dir/events/syscalls/sys_exit_splice"
+mkdir "$dir"
+cleanup() {
+  if [ -e "$event/trigger" ]; then echo '!hist:keys=common_pid:vals=ret if ret > 0' > "$event/trigger" 2>/dev/null || :; fi
+  rmdir "$dir"
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM HUP
+[ -e "$event/trigger" ] || { echo "sys_exit_splice unavailable" >&2; exit 1; }
+echo 0 > "$dir/tracing_on"
+echo 'hist:keys=common_pid:vals=ret if ret > 0' > "$event/trigger"
+echo 1 > "$dir/tracing_on"
+echo "Collecting positive splice return values for ${duration}s, Honk PID $pid" >&2
+sleep "$duration"
+echo 0 > "$dir/tracing_on"
+[ "$(pidof honk-core)" = "$pid" ] || { echo "Honk restarted" >&2; exit 1; }
+# Only report threads still owned by the same process at readout.
+awk -v pid="$pid" '
+/common_pid:/ && /hitcount:/ {
+  gsub(/[^0-9]+/," "); tid=$1
+  f="/proc/" pid "/task/" tid "/comm"
+  if ((getline line < f)>0) {print tid,$2,$3; hits+=$2; bytes+=$3}
+  close(f)
+}
+/^Totals:/{print}
+END{printf "positive_calls=%.0f summed_returns=%.0f estimated_forwarded_bytes=%.0f\n", hits,bytes,bytes/2}
+' "$event/hist"

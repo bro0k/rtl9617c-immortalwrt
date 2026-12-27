@@ -125,3 +125,5 @@ kmod-sched-bpf
 kmod-veth
 v2ray-geoip
 v2ray-geosite
+perf
+ethtool

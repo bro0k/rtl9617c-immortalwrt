@@ -2495,7 +2495,8 @@ void rtl_ni_qm_stop(struct rtl9617c_ni *ni)
 	rtl_ni_rmw(ni, RTL_QM_ES_CTRL, RTL_QM_ES_TX_EN, 0);
 }
 
-static bool rtl_ni_rx_csum_valid(u32 cmd, const u8 *frame, unsigned int len)
+static bool rtl_ni_rx_csum_valid(u32 cmd, const u8 *frame, unsigned int len,
+				 struct rtl_ni_rxq *pon_rxq)
 {
 	unsigned int l3_off = ETH_HLEN, payload, tags = 0;
 	const u8 *l4;
@@ -2543,6 +2544,8 @@ static bool rtl_ni_rx_csum_valid(u32 cmd, const u8 *frame, unsigned int len)
 		l4 = frame + l3_off + sizeof(*ip6);
 		l4_proto = ip6->nexthdr;
 	} else {
+		if (pon_rxq && proto == ETH_P_PPP_SES)
+			WRITE_ONCE(pon_rxq->pon_pppoe, pon_rxq->pon_pppoe + 1);
 		return false;
 	}
 
@@ -2601,8 +2604,7 @@ static void rtl_ni_qm_deliver(struct rtl_ni_rxq *rxq, struct sk_buff *skb,
 				skb->ip_summed = CHECKSUM_NONE;
 			} else if (csum &&
 				   (wifi->netdev->features & NETIF_F_RXCSUM) &&
-				   rtl_ni_rx_csum_valid(cmd, skb->data,
-							skb->len)) {
+				   rtl_ni_rx_csum_valid(cmd, skb->data, skb->len, NULL)) {
 				skb->ip_summed = CHECKSUM_UNNECESSARY;
 			}
 			skb->dev = wifi->netdev;
@@ -2621,8 +2623,12 @@ static void rtl_ni_qm_deliver(struct rtl_ni_rxq *rxq, struct sk_buff *skb,
 		endpoint = rcu_dereference(ni->pon);
 		if (endpoint && (source == QM_SOURCE_PON ||
 				 source >= QM_SOURCE_PON_LLID)) {
-			if (csum && rtl_ni_rx_csum_valid(cmd, skb->data, skb->len))
+			if (csum && rtl_ni_rx_csum_valid(cmd, skb->data, skb->len, rxq)) {
 				skb->ip_summed = CHECKSUM_UNNECESSARY;
+				WRITE_ONCE(rxq->pon_csum_ok, rxq->pon_csum_ok + 1);
+			} else {
+				WRITE_ONCE(rxq->pon_csum_other, rxq->pon_csum_other + 1);
+			}
 			(*delivered)++;
 			endpoint->receive(endpoint, napi, skb,
 					  source | (FIELD_GET(QM_HDR_POL, h0) << 8));
@@ -2644,7 +2650,7 @@ static void rtl_ni_qm_deliver(struct rtl_ni_rxq *rxq, struct sk_buff *skb,
 		return;
 	}
 	if (csum && (dev->features & NETIF_F_RXCSUM) &&
-	    rtl_ni_rx_csum_valid(cmd, skb->data, skb->len))
+	    rtl_ni_rx_csum_valid(cmd, skb->data, skb->len, NULL))
 		skb->ip_summed = CHECKSUM_UNNECESSARY;
 	skb->protocol = eth_type_trans(skb, dev);
 	rx_pkts[source]++;

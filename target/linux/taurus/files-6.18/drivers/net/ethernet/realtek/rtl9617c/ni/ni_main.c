@@ -442,6 +442,9 @@ netdev_tx_t rtl_ni_xmit_frame(struct rtl9617c_ni *ni, struct net_device *dev,
 	unsigned int num_rings = ni->dma.num_rings;
 	unsigned int len = skb->len;
 	bool is_gso = skb_is_gso(skb);
+	struct rtl_ni_tx_counts *stats;
+	unsigned int segs;
+	bool nonlinear;
 	bool consumed = false, used_sg = false, need_timer = false;
 	struct rtl_ni_dma_ring *ring;
 	unsigned long flags;
@@ -480,12 +483,29 @@ netdev_tx_t rtl_ni_xmit_frame(struct rtl9617c_ni *ni, struct net_device *dev,
 		return NETDEV_TX_OK;
 	}
 
+	stats = &ni->tx_stats[q];
+	nonlinear = skb_is_nonlinear(skb);
+	segs = is_gso ? skb_shinfo(skb)->gso_segs : 0;
 	ring = &ni->dma.rings[q];
 	spin_lock_irqsave(&ring->lock, flags);
 	ret = rtl_ni_dma_ring_xmit(&ni->dma, ring, skb, frame,
 				   dev ? dev->mtu : ETH_DATA_LEN, lso_para0,
 				   &consumed, &used_sg);
+	if (likely(!ret)) {
+		WRITE_ONCE(stats->posted, stats->posted + 1);
+		if (used_sg)
+			WRITE_ONCE(stats->sg, stats->sg + 1);
+		else
+			WRITE_ONCE(stats->bounce_bytes, stats->bounce_bytes + len);
+		if (nonlinear)
+			WRITE_ONCE(stats->nonlinear, stats->nonlinear + 1);
+		if (is_gso) {
+			WRITE_ONCE(stats->tso, stats->tso + 1);
+			WRITE_ONCE(stats->tso_segs, stats->tso_segs + segs);
+		}
+	}
 	if (ret == -ENOSPC) {
+		WRITE_ONCE(stats->busy, stats->busy + 1);
 		rtl_ni_stop_ring(ni, ring, dev);
 		spin_unlock_irqrestore(&ring->lock, flags);
 		rtl_ni_kick_timer(ni);
@@ -518,12 +538,6 @@ netdev_tx_t rtl_ni_xmit_frame(struct rtl9617c_ni *ni, struct net_device *dev,
 			DEV_STATS_INC(dev, tx_packets);
 			DEV_STATS_ADD(dev, tx_bytes, len);
 		}
-		if (used_sg)
-			atomic_long_inc(&ni->tx_sg_pkts);
-		else
-			atomic_long_inc(&ni->tx_bounce_pkts);
-		if (is_gso)
-			atomic_long_inc(&ni->tx_tso_pkts);
 		if (sent)
 			*sent = true;
 		if (!consumed)
@@ -991,9 +1005,6 @@ static int rtl_ni_probe(struct platform_device *pdev)
 	atomic_long_set(&ni->rx_drop_wifi, 0);
 	atomic_long_set(&ni->rx_drop_source, 0);
 	atomic_long_set(&ni->rx_drop_lan, 0);
-	atomic_long_set(&ni->tx_sg_pkts, 0);
-	atomic_long_set(&ni->tx_tso_pkts, 0);
-	atomic_long_set(&ni->tx_bounce_pkts, 0);
 
 	base = devm_platform_ioremap_resource_byname(pdev, "ni");
 	if (IS_ERR(base)) {

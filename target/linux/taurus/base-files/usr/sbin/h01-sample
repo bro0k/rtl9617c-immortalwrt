@@ -1,0 +1,47 @@
+#!/bin/sh
+# PT1500 taurus NI per-ring statistics. Read counters only. CSV to stdout.
+set -eu
+n=${1:-50}
+case "$n" in ''|*[!0-9]*) exit 2;; esac
+snap() {
+  { cat /proc/uptime /proc/stat /proc/net/dev /proc/net/softnet_stat
+    ethtool -S lan1
+    cat /sys/class/thermal/thermal_zone0/temp /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq
+  } | awk '
+  NR==1{t=$1}
+  /^cpu[0-3] /{i=substr($1,4)+0;for(j=2;j<=9;j++) tot[i]+=$j; idle[i]=$5; soft[i]=$8}
+  $1=="pppoe-wan:"{wan=$2; up=$10}
+  $1=="lan1:"{lan=$10; drop=$13}
+  $1=="dae0:"{dae=$2}
+  function hex(s, j,x){for(j=1;j<=length(s);j++)x=16*x+index("0123456789abcdef",substr(s,j,1))-1;return x}
+  length($1)==8 && $1~/^[0-9a-f]+$/ && NF>=9{sd+=hex($2);sq+=hex($3)}
+  /^ *ni_/{c[$1]=$2}
+  NF==1{tmp=freq;freq=$1}
+  END{
+    if(wan==""||lan==""||dae==""||freq<100000||tmp<1000)exit 1
+    printf "%.2f %.0f %.0f %.0f %.0f %.0f %.0f %.0f",t,wan,lan,dae,up,drop,sd,sq
+    split("tx_bounce tx_sg tx_tso rx_dropped rx_alloc_fallback rx_q0 rx_q1 rx_q2 rx_q3 tx_bounce_bytes tx_busy tx_nonlinear tx_tso_segs tx_ring0 tx_ring1 tx_ring2 tx_ring3 pon_csum_ok pon_csum_other pon_pppoe_seen",keys)
+    for(i=1;i<=20;i++){key="ni_"keys[i]":";if(!(key in c))exit 1;printf " %.0f",c[key]}
+    for(i=0;i<4;i++)printf " %.0f %.0f %.0f",tot[i],idle[i],soft[i]
+    printf " %.0f %.0f\n",tmp,freq
+  }'
+}
+echo 'uptime,seconds,WAN_Mbps,LAN_Mbps,dae0_Mbps,up_Mbps,lan_tx_drop,softnet_drop,time_squeeze,bounce,SG,TSO,rx_drop,rx_alloc_fallback,q0,q1,q2,q3,bounce_bytes,busy,nonlinear,tso_segs,tx0,tx1,tx2,tx3,pon_ok,pon_other,pon_pppoe_seen,cpu0_pct,soft0_pct,cpu1_pct,soft1_pct,cpu2_pct,soft2_pct,cpu3_pct,soft3_pct,cpu_pct,soft_pct,temp_C,MHz'
+prev=$(snap)
+while [ "$n" -gt 0 ]; do
+ sleep 1
+ cur=$(snap)
+ echo "$cur" | awk -v prev="$prev" 'BEGIN{split(prev,a)}
+ {if(NF!=42)exit 1
+ for(i=1;i<=40;i++){d[i]=$i-a[i];if(d[i]<0)exit 1}
+ if(!d[1])exit 1
+ printf "%.2f,%.2f",$1,d[1]
+ for(i=2;i<=5;i++)printf ",%.2f",d[i]/125000/d[1]
+ for(i=6;i<=28;i++)printf ",%.0f",d[i]
+ for(i=29;i<=38;i+=3){if(!d[i])exit 1
+ printf ",%.2f,%.2f",100-100*d[i+1]/d[i],100*d[i+2]/d[i]
+ t+=d[i];idle+=d[i+1];soft+=d[i+2]}
+ printf ",%.2f,%.2f,%.2f,%.0f\n",100-100*idle/t,100*soft/t,$41/1000,$42/1000}'
+ prev=$cur
+ n=$((n-1))
+done

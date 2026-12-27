@@ -1,7 +1,7 @@
-name: PT1500-H01 Honk OC Experimental
+name: PT1500-H01 Vision NI performance build
 on:
   push:
-    branches: [pt1500-h01-honk-oc]
+    branches: [h01-vision-perf]
   workflow_dispatch:
 permissions:
   contents: read
@@ -825,75 +825,7 @@ jobs:
         echo "DEVICE_NAME=_${DN}" >> "$GITHUB_ENV"
         echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> "$GITHUB_ENV"
 
-    - name: Save toolchain cache
-      # Only publish a complete host toolchain after a successful H01 build.
-      if: >-
-        success() && env.REUSE_TOOLCHAIN == 'true'
-        && steps.tc.outcome == 'success'
-        && steps.tc.outputs.fingerprint != ''
-        && steps.tc_cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v5
-      with:
-        # 与 restore 的 path / key 必须逐项一致（含 build_dir/host）
-        path: |
-          staging_dir/host
-          staging_dir/toolchain-*
-          build_dir/toolchain-*
-          build_dir/host
-        key: toolchain-h01-v4-${{ steps.tc.outputs.fingerprint }}
-
-    - name: Save hostpkg cache
-      if: >-
-        steps.compile.outputs.status == 'success'
-        && env.REUSE_TOOLCHAIN == 'true'
-        && steps.tc.outputs.fingerprint != ''
-        && steps.dlkey.outputs.feeds_hash != ''
-        && steps.dlkey.outputs.hash != ''
-        && steps.hostpkg_cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v5
-      with:
-        path: |
-          staging_dir/hostpkg
-          build_dir/hostpkg
-        key: hostpkg-v2-${{ steps.tc.outputs.fingerprint }}-${{ steps.dlkey.outputs.feeds_hash }}-${{ steps.dlkey.outputs.hash }}
-
-    - name: Save dl cache
-      if: >-
-        steps.compile.outputs.status == 'success'
-        && steps.dlkey.outputs.hash != ''
-        && steps.dl_cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v5
-      with:
-        path: dl
-        key: dl-${{ steps.dlkey.outputs.hash }}
-
-    - name: Save ccache
-      if: >-
-        !cancelled() && env.ENABLE_CCACHE == 'true'
-        && steps.tc.outcome == 'success'
-        && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure')
-      uses: actions/cache/save@v5
-      with:
-        path: .ccache
-        key: ccache-v1-${{ env.PROFILE }}-${{ github.run_id }}
-
-    - name: Save sccache
-      if: >-
-        !cancelled() && env.ENABLE_CCACHE == 'true'
-        && env.USE_RUST_PREBUILT == 'true'
-        && steps.tc.outcome == 'success'
-        && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure')
-      uses: actions/cache/save@v5
-      with:
-        path: .sccache
-        key: sccache-v1-${{ env.PROFILE }}-${{ github.run_id }}
-
-    - name: Check space usage
-      if: (!cancelled())
-      run: |
-        df -hT
-        du -sh /workdir/openwrt/.ccache /workdir/openwrt/.sccache /workdir/openwrt/dl /workdir/openwrt/staging_dir/host /workdir/openwrt/staging_dir/hostpkg 2>/dev/null || true
-
+    # One-off build: avoid evicting the production branch caches.
     - name: Organize files
       id: organize
       if: steps.compile.outputs.status == 'success' && env.UPLOAD_FIRMWARE == 'true' && !cancelled()
@@ -907,5 +839,5 @@ jobs:
       uses: actions/upload-artifact@main
       if: steps.organize.outputs.status == 'success' && !cancelled()
       with:
-        name: RTL9617C_Honk_OC_EXPERIMENTAL${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
+        name: RTL9617C_H01_VISION_PERF${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
         path: ${{ env.FIRMWARE }}

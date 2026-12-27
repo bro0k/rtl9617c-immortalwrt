@@ -99,6 +99,7 @@ jobs:
         if [ -f feeds/rtl9617c/.gitmodules ]; then
           (cd feeds/rtl9617c && git submodule update --init --recursive)
         fi
+        git -C feeds/rtl9617c/luci-app-rtl9617c-pon apply "$GITHUB_WORKSPACE/.github/h01-cpu-trial.patch"
         # 可选：应用 LuCI 首页温度与硬件熵源补丁（幂等，失败不中断）
         if [ -x feeds/rtl9617c/apply-luci-patches.sh ]; then
           ./feeds/rtl9617c/apply-luci-patches.sh || true

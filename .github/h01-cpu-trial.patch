@@ -1,0 +1,169 @@
+diff --git a/htdocs/luci-static/resources/view/system/rtl9617c-cpu.js b/htdocs/luci-static/resources/view/system/rtl9617c-cpu.js
+index ef93f9d..f787461 100644
+--- a/htdocs/luci-static/resources/view/system/rtl9617c-cpu.js
++++ b/htdocs/luci-static/resources/view/system/rtl9617c-cpu.js
+@@ -4,6 +4,14 @@
+ 'require rpc';
+ 'require poll';
+ 'require uci';
++'require ui';
++
++var callTrial = rpc.declare({
++	object: 'luci.rtl9617c-system', method: 'trial', params: ['khz'], reject: true
++});
++var callRestore = rpc.declare({
++	object: 'luci.rtl9617c-system', method: 'restore', reject: true
++});
+ 
+ var callStatus = rpc.declare({
+ 	object: 'luci.rtl9617c-system',
+@@ -339,6 +347,11 @@ return view.extend({
+ 				stateKpi.textContent = _('Error code %s').format(nc.transition_error);
+ 				stateNote.textContent = _('Clock controller reported a frequency transition failure; check the system log.');
+ 				heroCard.setAttribute('data-tone', 'danger');
++			} else if (gov === 'userspace' && Number(nc.current_khz) > 1000000 &&
++				(cfgGov !== gov || Number(cfgFreq) !== Number(nc.current_khz))) {
++				setBadge(stateBadge, '临时应用', 'warn');
++				stateKpi.textContent = frequency(nc.current_khz);
++				stateNote.textContent = '启动设置未改变。可手动恢复，也可重启恢复。';
+ 			} else if (gov !== cfgGov) {
+ 				setBadge(stateBadge, _('Pending Apply'), 'warn');
+ 				stateKpi.textContent = _('Differs from saved config');
+@@ -472,6 +485,53 @@ return view.extend({
+ 			this.handleSaveApply = this.handleSave = this.handleReset = null;
+ 		}
+ 
++		var trialPanel = E('div');
++		if (!m.readonly) {
++			var chosen = function() {
++				return s.formvalue('cpu', 'governor') === 'userspace'
++					? Number(s.formvalue('cpu', 'frequency')) : 0;
++			};
++			var save = this.handleSave.bind(this);
++			this.handleSave = function(ev) {
++				var khz = chosen();
++				if (!(khz > 1000000))
++					return save(ev);
++				return callStatus().then(function(live) {
++					var c = live.cpu || {};
++					if (chosen() !== khz || c.governor !== 'userspace' || Number(c.current_khz) !== khz)
++						throw new Error('请先临时应用所选频率，确认运行稳定后再保存。');
++					if (!window.confirm('将 ' + frequency(khz) + ' 保存为启动频率？若频率不稳定，重启后也可能无法进入系统。'))
++						throw new Error('已取消保存，启动设置未改变。');
++					return save(ev);
++				});
++			};
++			var trialBtn = E('button', { type: 'button', class: 'btn cbi-button cbi-button-action' }, ['临时应用']);
++			var restoreBtn = E('button', { type: 'button', class: 'btn cbi-button' }, ['恢复启动设置']);
++			function runTrial(restore) {
++				var khz = chosen();
++				if (!restore && !(khz > 1000000))
++					return ui.addNotification(null, E('p', '请选择高于 1000 MHz 的固定频率。'), 'warning');
++				trialBtn.disabled = restoreBtn.disabled = true;
++				return (restore ? callRestore() : callTrial(khz)).then(function(res) {
++					if (!res.ok)
++						throw new Error('频率切换失败，请检查当前频率与系统日志。');
++					if (restore)
++						return window.location.reload();
++					return refresh();
++				}).catch(function(err) {
++					ui.addNotification(null, E('p', err.message), 'error');
++				}).finally(function() {
++					trialBtn.disabled = restoreBtn.disabled = false;
++				});
++			}
++			trialBtn.onclick = function() { return runTrial(false); };
++			restoreBtn.onclick = function() { return runTrial(true); };
++			trialPanel = E('div', { class: 'rc-form' }, [
++				E('p', {}, ['超过 1000 MHz 的固定频率请先临时应用，不限时。运行稳定后，点“保存并应用”确认设为启动频率。']),
++				trialBtn, ' ', restoreBtn
++			]);
++		}
++
+ 		var guideCard = makeCard(_('What Is This? (CPU Governor & Selection Guide)'),
+ 			E('span', { class: 'rc-badge' }, [_('Guide')]),
+ 			[E('ul', { class: 'rc-note', style: 'margin:0;padding-left:18px;line-height:1.8' }, [
+@@ -500,7 +560,7 @@ return view.extend({
+ 				guideCard,
+ 				heroCard,
+ 				E('div', { class: 'rc-grid' }, [tempCard, govCard, stateCard]),
+-				E('div', { class: 'rc-form' }, [formNode])
++				E('div', { class: 'rc-form' }, [formNode]), trialPanel
+ 			]);
+ 		});
+ 	}
+diff --git a/root/etc/init.d/rtl9617c-cpu b/root/etc/init.d/rtl9617c-cpu
+index 19cb3e2..8519ba6 100755
+--- a/root/etc/init.d/rtl9617c-cpu
++++ b/root/etc/init.d/rtl9617c-cpu
+@@ -23,6 +23,12 @@ is_uint() {
+ 	esac
+ }
+ 
++extra_command "trial" "Apply a supported fixed frequency without saving (kHz)"
++trial() {
++	is_uint "$1" && [ "$1" -gt 1000000 ] || return 1
++	apply "$1"
++}
++
+ apply() {
+ 	local governor frequency min_freq max_freq available avail_gov
+ 	local hw_min hw_max current
+@@ -35,6 +41,11 @@ apply() {
+ 	config_get min_freq cpu min_freq
+ 	config_get max_freq cpu max_freq
+ 
++	if [ -n "${1:-}" ]; then
++		governor=userspace
++		frequency="$1"
++	fi
++
+ 	# No board-specific fallback lives here: the uci-default is the single
+ 	# source of truth. Re-run it if an older image left system.cpu empty.
+ 	if [ -z "$governor" ] && [ -x /etc/uci-defaults/94-rtl9617c-cpu ]; then
+@@ -92,7 +103,8 @@ apply() {
+ 		[ -n "$hw_max" ] && printf '%s\n' "$hw_max" > "$POLICY/scaling_max_freq" 2>/dev/null
+ 		printf '%s\n' "$frequency" > "$POLICY/scaling_setspeed" || return 1
+ 
+-		read -r current < "$POLICY/cpuinfo_cur_freq" || return 1
++		read -r current < "$POLICY/cpuinfo_cur_freq" 2>/dev/null ||
++			read -r current < "$POLICY/scaling_cur_freq" || return 1
+ 		[ "$current" = "$frequency" ] || {
+ 			logger -t rtl9617c-cpu "requested $frequency kHz, running $current kHz"
+ 			return 1
+diff --git a/root/usr/share/rpcd/acl.d/luci-rtl9617c-system.json b/root/usr/share/rpcd/acl.d/luci-rtl9617c-system.json
+index f7c3468..f53257b 100644
+--- a/root/usr/share/rpcd/acl.d/luci-rtl9617c-system.json
++++ b/root/usr/share/rpcd/acl.d/luci-rtl9617c-system.json
+@@ -12,6 +12,9 @@
+       ]
+     },
+     "write": {
++      "ubus": {
++        "luci.rtl9617c-system": [ "trial", "restore" ]
++      },
+       "uci": [
+         "system"
+       ]
+diff --git a/root/usr/share/rpcd/ucode/luci.rtl9617c-system b/root/usr/share/rpcd/ucode/luci.rtl9617c-system
+index c7c62f0..34b69eb 100644
+--- a/root/usr/share/rpcd/ucode/luci.rtl9617c-system
++++ b/root/usr/share/rpcd/ucode/luci.rtl9617c-system
+@@ -36,6 +36,17 @@ function read_vsfc() {
+ 
+ return {
+ 	'luci.rtl9617c-system': {
++		trial: {
++			args: { khz: 0 },
++			call: function(req) {
++				return { ok: system(['/etc/init.d/rtl9617c-cpu', 'trial', sprintf('%d', req.args.khz)]) == 0 };
++			}
++		},
++		restore: {
++			call: function() {
++				return { ok: system(['/etc/init.d/rtl9617c-cpu', 'reload']) == 0 };
++			}
++		},
+ 		status: {
+ 			call: function() {
+ 				let temperature = null;

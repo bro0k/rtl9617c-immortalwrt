@@ -191,6 +191,7 @@ struct taurus_cpu_daemon {
 	unsigned long ref_rate;
 	unsigned long strap_rate;
 	bool readonly;
+	bool extended_opps;
 	bool rebooting;
 };
 
@@ -233,6 +234,13 @@ static const struct taurus_cpu_strap_speed taurus_cpu_rate_table[] = {
 	{ .pll = 44, .div = 1, },
 	{ .pll = 46, .div = 1, },
 	{ .pll = 48, .div = 1, },
+	/* Optional CPU rates only. Do not change the boot strap encoding. */
+	{ .pll = 50, .div = 1, },
+	{ .pll = 52, .div = 1, },
+	{ .pll = 54, .div = 1, },
+	{ .pll = 56, .div = 1, },
+	{ .pll = 60, .div = 1, },
+	{ .pll = 64, .div = 1, },
 };
 
 static const struct taurus_clk_param pll_cpll     = { TAURUS_CLK_PLL, TAURUS_REG_CPLL0 };
@@ -962,8 +970,16 @@ static int taurus_cpu_apply_rate_locked(struct taurus_cpu_daemon *cpud,
 	if (!taurus_cpu_lookup_rate(cpud->ref_rate, rate, &mult, &div))
 		return -EINVAL;
 
-	if (!taurus_pll_lookup_param(mult, &prediv, &divn))
+	if (!cpud->extended_opps && mult > 48 && div == 1)
 		return -EINVAL;
+
+	/* Keep the extra CPLL ratios out of the shared FPLL/EPLL table. */
+	if (mult == 52 || mult == 54 || mult == 60) {
+		prediv = 3;
+		divn = mult * prediv;
+	} else if (!taurus_pll_lookup_param(mult, &prediv, &divn)) {
+		return -EINVAL;
+	}
 
 	cplldiv = taurus_clk_read(cpud->regs, TAURUS_REG_CPLLDIV);
 	cpll0 = taurus_clk_read(cpud->regs, TAURUS_REG_CPLL0);
@@ -1095,6 +1111,8 @@ static int taurus_clk_cpu_daemon(struct device_node *np,
 		return -EINVAL;
 	}
 	cpud->ref_rate = ref_rate;
+	cpud->extended_opps = ref_rate == 25000000 &&
+		of_property_read_bool(np, "realtek,extended-cpu-opps");
 
 	for (i = 0; i < ARRAY_SIZE(taurus_cpu_rate_table); i++) {
 		u64 cand = (u64)ref_rate * taurus_cpu_rate_table[i].pll;
@@ -1144,6 +1162,8 @@ static int taurus_clk_cpu_daemon(struct device_node *np,
 	}
 
 	clk_set_min_rate(cpu_clk, min_rate);
+	if (!cpud->extended_opps)
+		max_rate = min(max_rate, 48UL * ref_rate);
 	clk_set_max_rate(cpu_clk, max_rate);
 	taurus_cpu_clk_dev = cpud;
 

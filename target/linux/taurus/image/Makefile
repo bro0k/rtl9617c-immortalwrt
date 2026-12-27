@@ -2,6 +2,10 @@
 include $(TOPDIR)/rules.mk
 include $(INCLUDE_DIR)/image.mk
 
+ifeq ($(TAURUS_CPU_OC),1)
+  DTS_CPPFLAGS += -DTAURUS_CPU_OC
+endif
+
 define Device/Default
   PROFILES = $$(DEVICE_NAME)
   KERNEL_NAME := Image

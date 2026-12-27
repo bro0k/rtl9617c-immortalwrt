@@ -68,6 +68,11 @@ on:
         options:
           - 'true'
           - 'false'
+      cpu_oc:
+        description: '实验性 CPU 试频（最高 1600 MHz，TYFCA1 保留 1050 MHz 上限，可能死机）'
+        required: false
+        default: false
+        type: boolean
       enable_ccache:
         description: '启用 ccache + sccache 编译器缓存（大幅加速二次编译）'
         required: false
@@ -195,6 +200,7 @@ env:
   UPLOAD_RELEASE: ${{ github.event.inputs.upload_release || 'true' }}
   # 复用工具链：true = 工具链没变就吃缓存（默认）；false = 忽略缓存强制重编工具链
   REUSE_TOOLCHAIN: ${{ github.event.inputs.reuse_toolchain || 'true' }}
+  TAURUS_CPU_OC: ${{ inputs.cpu_oc && '1' || '0' }}
   ENABLE_CCACHE: ${{ github.event.inputs.enable_ccache || 'true' }}
   USE_RUST_PREBUILT: ${{ github.event.inputs.use_rust_prebuilt || 'true' }}
 
@@ -295,6 +301,11 @@ jobs:
         if [ -x feeds/rtl9617c/apply-luci-patches.sh ]; then
           ./feeds/rtl9617c/apply-luci-patches.sh || true
         fi
+
+    - name: Enable temporary CPU trials in LuCI
+      if: env.TAURUS_CPU_OC == '1'
+      run: |
+        git -C feeds/rtl9617c/luci-app-rtl9617c-pon apply "$GITHUB_WORKSPACE/.github/patches/taurus-cpu-trial.patch"
 
     - name: Install feeds
       run: |
@@ -1165,7 +1176,7 @@ jobs:
       uses: actions/upload-artifact@main
       if: steps.organize.outputs.status == 'success' && !cancelled()
       with:
-        name: Taurus_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
+        name: Taurus_firmware${{ inputs.cpu_oc && '_experimental-oc' || '' }}${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
         path: ${{ env.FIRMWARE }}
 
     - name: Generate release tag
@@ -1176,6 +1187,9 @@ jobs:
         {
           echo "Realtek Taurus ImmortalWrt ${SOC} / ${PROFILE}"
           echo ""
+          if [ "$TAURUS_CPU_OC" = 1 ]; then
+            echo "- 实验性 CPU 试频已启用，高频可能不稳定。"
+          fi
           echo "- 源码: ${SOURCE}@${REPO_BRANCH}"
           echo "- SoC: \`${SOC}\`"
           echo "- 机型: \`${PROFILE}\`"

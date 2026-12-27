@@ -50,6 +50,35 @@ make menuconfig
 make -j$(nproc)
 ```
 
+## Experimental CPU frequencies (opt-in)
+
+In the manual builder, enable **cpu_oc** for a single profile or `all`.
+Leave the PON LuCI app selected for the trial controls. For a local build,
+after initializing the rtl9617c feed submodules and before building packages:
+
+```sh
+git -C feeds/rtl9617c/luci-app-rtl9617c-pon apply "$PWD/.github/patches/taurus-cpu-trial.patch"
+make TAURUS_CPU_OC=1 -j"$(nproc)"
+```
+
+The build flag adds 1250, 1300, 1350, 1400, 1500 and 1600 MHz to the
+CPU frequency table. TYFCA1 keeps its own 1050 MHz ceiling because higher
+rates have caused hard lockups on RTL9607DM. Default builds retain the
+original OPP tables. Neither mode changes voltage, boot straps or the
+first-boot policy.
+
+Under **System → CPU Frequency**, choose a fixed frequency above the board
+recommendation and try it before saving. A trial lasts until you restore
+the saved policy, reapply settings or reboot. **Save & Apply** makes the
+selection persistent after confirmation. There is no automatic rollback.
+A fixed clock that survives a short trial may still fail under load.
+
+These are experimental clock settings on a fixed rail. Dynamic governors
+can reach the new maximum without a manual trial, and performance mode
+can select it immediately. Instability can cause crashes, data loss or
+a boot loop after saving. Keep a recovery image and a way to reset the
+configuration before testing.
+
 ## Flashing & Recovery
 
 Each device builds two FIT images under `bin/targets/taurus/generic/`:

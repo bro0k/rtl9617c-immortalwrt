@@ -257,6 +257,7 @@ static inline unsigned int rtl_ni_tx_gso_max(void)
 
 struct rtl_ni_qm_slot {
 	u32 dma;
+	u32 offset;
 	struct page *page;
 };
 

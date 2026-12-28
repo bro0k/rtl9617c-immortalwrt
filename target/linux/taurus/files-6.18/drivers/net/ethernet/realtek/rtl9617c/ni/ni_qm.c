@@ -28,6 +28,11 @@ module_param_named(rx_queues, rtl_ni_rx_queues, uint, 0444);
 MODULE_PARM_DESC(rx_queues,
 		 "Number of CPU RX queues / NAPI instances (1-4, default 4)");
 
+/* Existing slots keep their offsets across live changes and hash moves. */
+static bool rx_split = true;
+module_param(rx_split, bool, 0644);
+MODULE_PARM_DESC(rx_split, "Use two 2 KiB RX buffers per 4 KiB page without ACE");
+
 static bool rtl_ni_rx_rss = true;
 static int rtl_ni_rx_rss_set(const char *val, const struct kernel_param *kp)
 {
@@ -1967,7 +1972,7 @@ static unsigned int rtl_ni_qm_slot_hash(u32 dma)
 }
 
 static int rtl_ni_qm_slot_insert(struct rtl_ni_qm_slot *slots, u32 dma,
-				 struct page *page)
+				 struct page *page, unsigned int offset)
 {
 	unsigned int idx = rtl_ni_qm_slot_hash(dma);
 	unsigned int i;
@@ -1977,6 +1982,7 @@ static int rtl_ni_qm_slot_insert(struct rtl_ni_qm_slot *slots, u32 dma,
 
 		if (!slots[pos].page) {
 			slots[pos].dma = dma;
+			slots[pos].offset = offset;
 			slots[pos].page = page;
 			return 0;
 		}
@@ -2372,7 +2378,7 @@ int rtl_ni_qm_start(struct rtl9617c_ni *ni)
 							   RTL_NI_QM_BUF_SIZE - RTL_NI_QM_TAILROOM,
 							   DMA_FROM_DEVICE);
 			dma32 = lower_32_bits(dma);
-			ret = rtl_ni_qm_slot_insert(rxq->rx_slots, dma32, page);
+			ret = rtl_ni_qm_slot_insert(rxq->rx_slots, dma32, page, 0);
 			if (ret) {
 				page_pool_put_full_page(rxq->pool, page, false);
 				goto err_drain;
@@ -2661,6 +2667,8 @@ int rtl_ni_qm_poll(struct rtl_ni_rxq *rxq, int budget)
 		    RTL_FE_PP_SPCL_L4_CSUM_CHK_EN;
 	bool zc_en = READ_ONCE(rtl_ni_rx_zerocopy);
 	bool ace = READ_ONCE(rtl_ni_ace_rx);
+	bool split = READ_ONCE(rx_split) && !ace &&
+		     PAGE_SIZE == 2 * RTL_NI_QM_BUF_SIZE;
 	u32 status_shift = rxq->id * RTL_NI_QM_VOQS;
 	u32 status;
 	int voq, count = 0;
@@ -2723,7 +2731,7 @@ int rtl_ni_qm_poll(struct rtl_ni_rxq *rxq, int budget)
 			}
 
 			page = rxq->rx_slots[slot_idx].page;
-			va = page_address(page);
+			va = page_address(page) + rxq->rx_slots[slot_idx].offset;
 			if (likely(!ace))
 				dma_sync_single_for_cpu(ni->dev,
 							(dma_addr_t)dma + RTL_NI_QM_HEADROOM,
@@ -2782,11 +2790,18 @@ int rtl_ni_qm_poll(struct rtl_ni_rxq *rxq, int budget)
 			if (zc_en && !wifi_forwarded &&
 			    len > RTL_NI_RX_COPYBREAK) {
 				dma_addr_t new_dma = 0;
+				unsigned int offset = 0;
 
-				new_page = page_pool_dev_alloc_pages(rxq->pool);
+				/* Each fragment owns its headroom, payload and skb_shared_info. */
+				if (split)
+					new_page = page_pool_dev_alloc_frag(rxq->pool, &offset,
+									 RTL_NI_QM_BUF_SIZE);
+				else
+					new_page = page_pool_dev_alloc_pages(rxq->pool);
 				if (likely(new_page)) {
-					new_dma = page_pool_get_dma_addr(new_page);
-					if (unlikely(upper_32_bits(new_dma) ||
+					new_dma = page_pool_get_dma_addr(new_page) + offset;
+					if (unlikely((offset && offset != RTL_NI_QM_BUF_SIZE) ||
+						     upper_32_bits(new_dma) ||
 						     (new_dma & ~QM_CMD_ADDR))) {
 						page_pool_put_full_page(rxq->pool,
 									new_page,
@@ -2812,7 +2827,7 @@ int rtl_ni_qm_poll(struct rtl_ni_rxq *rxq, int budget)
 						WARN_ON_ONCE(rtl_ni_qm_slot_insert(
 							rxq->rx_slots,
 							lower_32_bits(new_dma),
-							new_page));
+							new_page, offset));
 						new_cmd = (lower_32_bits(new_dma) &
 							   QM_CMD_ADDR) |
 							  FIELD_PREP(QM_CMD_EQ, eq);

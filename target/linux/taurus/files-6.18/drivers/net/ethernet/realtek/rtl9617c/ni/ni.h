@@ -106,6 +106,12 @@ struct rtl_ni_tx_slot {
 	u8 map_type;
 };
 
+/* Written under the existing ring lock. No shared TX atomics on ARM64. */
+struct rtl_ni_tx_counts {
+	u64 posted, sg, tso, bounce_bytes;
+	u64 busy, nonlinear, tso_segs;
+} ____cacheline_aligned_in_smp;
+
 struct rtl_ni_dma_ring {
 	spinlock_t lock;
 	unsigned int id;
@@ -386,9 +392,7 @@ struct rtl9617c_ni {
 	atomic_long_t rx_copybreak_pkts;
 	atomic_long_t rx_alloc_fallback;
 	atomic_long_t rx_drop_alloc, rx_drop_wifi, rx_drop_source, rx_drop_lan;
-	atomic_long_t tx_sg_pkts;
-	atomic_long_t tx_tso_pkts;
-	atomic_long_t tx_bounce_pkts;
+	struct rtl_ni_tx_counts tx_stats[RTL_NI_TX_RINGS];
 };
 
 static inline void rtl_ni_reset_rmw(struct rtl9617c_ni *ni, u32 clear, u32 set)

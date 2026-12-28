@@ -32,6 +32,9 @@ static const char rtl_ni_extra_names[][ETH_GSTRING_LEN] = {
 	"ni_tx_sg", "ni_tx_tso", "ni_tx_bounce",
 	"ni_rx_q0", "ni_rx_q1", "ni_rx_q2", "ni_rx_q3",
 	"ni_rx_drop_alloc", "ni_rx_drop_wifi", "ni_rx_drop_source", "ni_rx_drop_lan",
+	"ni_tx_bounce_bytes", "ni_tx_busy", "ni_tx_nonlinear", "ni_tx_tso_segs",
+	"ni_tx_ring0", "ni_tx_ring1", "ni_tx_ring2", "ni_tx_ring3",
+	"ni_tx_fast_copy_bytes", "ni_tx_src_hint_bytes",
 };
 
 static bool rtl_ni_mib_skip(unsigned int dir, unsigned int index)
@@ -594,6 +597,10 @@ void rtl_ni_get_ethtool_stats(struct net_device *dev,
 	struct rtl9617c_ni_port *port = netdev_priv(dev);
 	struct rtl9617c_ni *ni = port->ni;
 	unsigned int count = rtl_ni_mib_count(dev);
+	unsigned int i;
+	u64 fast = 0, hinted = 0;
+	u64 posted = 0, sg = 0, tso = 0, bytes = 0;
+	u64 busy = 0, nonlinear = 0, segs = 0;
 
 	if (port->id == RTL_NI_PORT_P6) {
 		rtl_ni_mib_p6_get_all(ni, data);
@@ -608,11 +615,35 @@ void rtl_ni_get_ethtool_stats(struct net_device *dev,
 	data[count + 2] = atomic_long_read(&ni->rx_zerocopy_pkts);
 	data[count + 3] = atomic_long_read(&ni->rx_copybreak_pkts);
 	data[count + 4] = atomic_long_read(&ni->rx_alloc_fallback);
-	data[count + 5] = atomic_long_read(&ni->tx_sg_pkts);
-	data[count + 6] = atomic_long_read(&ni->tx_tso_pkts);
-	data[count + 7] = atomic_long_read(&ni->tx_bounce_pkts);
+	BUILD_BUG_ON(RTL_NI_TX_RINGS != 4);
+	for (i = 0; i < RTL_NI_TX_RINGS; i++) {
+		const struct rtl_ni_tx_counts *s = &ni->tx_stats[i];
+		u64 n;
+
+		/* Read SG before posted; the writer increments posted first. */
+		sg += READ_ONCE(s->sg);
+		n = READ_ONCE(s->posted);
+		posted += n;
+		tso += READ_ONCE(s->tso);
+		bytes += READ_ONCE(s->bounce_bytes);
+		busy += READ_ONCE(s->busy);
+		nonlinear += READ_ONCE(s->nonlinear);
+		segs += READ_ONCE(s->tso_segs);
+		fast += READ_ONCE(ni->dma.rings[i].fast_copy_bytes);
+		hinted += READ_ONCE(ni->dma.rings[i].src_hint_bytes);
+		data[count + 20 + i] = n;
+	}
+	data[count + 5] = sg;
+	data[count + 6] = tso;
+	data[count + 7] = posted - sg;
+	data[count + 16] = bytes;
+	data[count + 17] = busy;
+	data[count + 18] = nonlinear;
+	data[count + 19] = segs;
 	BUILD_BUG_ON(RTL_NI_RX_QUEUES != 4);
-	BUILD_BUG_ON(ARRAY_SIZE(rtl_ni_extra_names) != 16);
+	data[count + 24] = fast;
+	data[count + 25] = hinted;
+	BUILD_BUG_ON(ARRAY_SIZE(rtl_ni_extra_names) != 26);
 	data[count + 8] = atomic_long_read(&ni->qm.rxq[0].rx_pkts);
 	data[count + 9] = atomic_long_read(&ni->qm.rxq[1].rx_pkts);
 	data[count + 10] = atomic_long_read(&ni->qm.rxq[2].rx_pkts);

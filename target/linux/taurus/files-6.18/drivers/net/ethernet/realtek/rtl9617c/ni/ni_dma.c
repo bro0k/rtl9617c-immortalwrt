@@ -6,6 +6,7 @@
 #include <linux/io.h>
 #include <linux/iopoll.h>
 #include <linux/module.h>
+#include <linux/prefetch.h>
 #include <linux/skbuff.h>
 #include <linux/string.h>
 #include <linux/unaligned.h>
@@ -1505,6 +1506,69 @@ int rtl_ni_dma_prepare_skb(struct sk_buff *skb,
 	return 0;
 }
 
+static bool rtl_ni_tx_src_prefetch = true;
+module_param_named(tx_src_prefetch, rtl_ni_tx_src_prefetch, bool, 0644);
+MODULE_PARM_DESC(tx_src_prefetch, "Prefetch GSO source lines before bounce copy");
+
+static bool rtl_ni_tx_fastcopy = true;
+module_param_named(tx_fastcopy, rtl_ni_tx_fastcopy, bool, 0644);
+MODULE_PARM_DESC(tx_fastcopy, "Copy directly mapped GSO fragments into the existing TX buffer");
+
+/*
+ * Only whole, readable skbs without a frag_list reach this helper. No DMA
+ * mapping of skb pages: keep the same descriptor, lifetime and cache sync.
+ * A false return requires a full overwrite from offset zero.
+ */
+static bool rtl_ni_copy_gso(const struct sk_buff *skb, u8 *dst,
+			    unsigned int *hinted)
+{
+	const struct skb_shared_info *sh = skb_shinfo(skb);
+	unsigned int left = skb->data_len, i, head = skb_headlen(skb);
+	bool warm = READ_ONCE(rtl_ni_tx_src_prefetch);
+	const u8 *src;
+
+	*hinted = 0;
+
+	if (IS_ENABLED(CONFIG_HIGHMEM) || !skb_frags_readable(skb) ||
+	    !sh->nr_frags || head > skb->len)
+		return false;
+	src = skb_frag_address_safe(&sh->frags[0]);
+	if (unlikely(!src))
+		return false;
+	prefetch(src);
+	memcpy(dst, skb->data, head);
+	dst += head;
+	for (i = 0; i < sh->nr_frags; i++) {
+		unsigned int n = skb_frag_size(&sh->frags[i]);
+		const u8 *next = NULL;
+
+		if (unlikely(!n || n > left))
+			return false;
+		if (i + 1 < sh->nr_frags) {
+			next = skb_frag_address_safe(&sh->frags[i + 1]);
+			if (unlikely(!next))
+				return false;
+			prefetch(next);
+		}
+		/* Prime only the current readable source, never the DMA
+		 * destination. Limit speculative work for compound-page frags.
+		 * Byte zero was already prefetched by the lookahead above.
+		 */
+		if (warm && n >= 512) {
+			unsigned int off, limit = min(n, 4096U);
+
+			for (off = 64; off < limit; off += 64)
+				prefetch(src + off);
+			*hinted += limit;
+		}
+		memcpy(dst, src, n);
+		dst += n;
+		left -= n;
+		src = next;
+	}
+	return !left;
+}
+
 int rtl_ni_dma_ring_xmit(struct rtl_ni_dma *dma, struct rtl_ni_dma_ring *ring,
 			 struct sk_buff *skb,
 			 const struct rtl9617c_ni_frame *frame,
@@ -1523,7 +1587,7 @@ int rtl_ni_dma_ring_xmit(struct rtl_ni_dma *dma, struct rtl_ni_dma_ring *ring,
 			       (gso ? rtl_ni_tx_gso_max() :
 				(RTL_NI_DMA_BUF_SIZE - RTL_NI_DMA_HDR_LEN));
 	struct rtl_ni_tx_hdr hdr;
-	unsigned int len, total_len;
+	unsigned int len, total_len, hinted = 0;
 	dma_addr_t buf_dma;
 	bool use_tso;
 	int ret;
@@ -1587,11 +1651,18 @@ int rtl_ni_dma_ring_xmit(struct rtl_ni_dma *dma, struct rtl_ni_dma_ring *ring,
 		memset(buf, 0, RTL_NI_DMA_HDR_LEN);
 	if (unlikely(prefix))
 		memcpy(buf + RTL_NI_DMA_HDR_LEN, frame->prefix, prefix);
-	if (!skb_is_nonlinear(skb))
+	if (!skb_is_nonlinear(skb)) {
 		memcpy(buf + RTL_NI_DMA_HDR_LEN + prefix, skb->data, skb->len);
-	else
-		skb_copy_bits(skb, 0, buf + RTL_NI_DMA_HDR_LEN + prefix,
-			      skb->len);
+	} else if (gso && !prefix && !frame->raw_payload && !frame->oam &&
+		   READ_ONCE(rtl_ni_tx_fastcopy) &&
+		   rtl_ni_copy_gso(skb, buf + RTL_NI_DMA_HDR_LEN, &hinted)) {
+		WRITE_ONCE(ring->fast_copy_bytes, ring->fast_copy_bytes + skb->len);
+		if (hinted)
+			WRITE_ONCE(ring->src_hint_bytes, ring->src_hint_bytes + hinted);
+	} else if (unlikely(skb_copy_bits(skb, 0, buf + RTL_NI_DMA_HDR_LEN + prefix,
+					  skb->len))) {
+		return -EFAULT;
+	}
 	if (unlikely(len > prefix + skb->len))
 		memset(buf + RTL_NI_DMA_HDR_LEN + prefix + skb->len, 0,
 		       len - prefix - skb->len);

@@ -114,6 +114,7 @@ struct rtl_ni_tx_counts {
 
 struct rtl_ni_dma_ring {
 	spinlock_t lock;
+	u64 fast_copy_bytes, src_hint_bytes;
 	unsigned int id;
 	unsigned int vp;
 	struct rtl_ni_dma_desc *desc;

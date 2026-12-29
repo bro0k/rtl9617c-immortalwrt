@@ -61,7 +61,7 @@ git -C feeds/rtl9617c/luci-app-rtl9617c-pon apply "$PWD/.github/patches/taurus-c
 make TAURUS_CPU_OC=1 -j"$(nproc)"
 ```
 
-The build flag adds 1250, 1300, 1350, 1400, 1500 and 1600 MHz to the
+The build flag adds 1250 through 1600 MHz in 50 MHz steps to the
 CPU frequency table. TYFCA1 keeps its own 1050 MHz ceiling because higher
 rates have caused hard lockups on RTL9607DM. Default builds retain the
 original OPP tables. Neither mode changes voltage, boot straps or the
@@ -74,9 +74,10 @@ selection persistent after confirmation. There is no automatic rollback.
 A fixed clock that survives a short trial may still fail under load.
 
 These are experimental clock settings on a fixed rail. Dynamic governors
-can reach the new maximum without a manual trial, and performance mode
-can select it immediately. Instability can cause crashes, data loss or
-a boot loop after saving. Keep a recovery image and a way to reset the
+can reach the configured maximum without a manual trial, and performance mode
+can select it immediately. LuCI warns before saving either policy above
+the board recommendation. This warning does not enforce a trial.
+Instability can cause crashes, data loss or a boot loop after saving. Keep a recovery image and a way to reset the
 configuration before testing.
 
 ## Flashing & Recovery

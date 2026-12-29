@@ -1291,8 +1291,16 @@
 		opp-hz = /bits/ 64 <1400000000>;
 		clock-latency-ns = <20000000>;
 	};
+	opp-1450000000 {
+		opp-hz = /bits/ 64 <1450000000>;
+		clock-latency-ns = <20000000>;
+	};
 	opp-1500000000 {
 		opp-hz = /bits/ 64 <1500000000>;
+		clock-latency-ns = <20000000>;
+	};
+	opp-1550000000 {
+		opp-hz = /bits/ 64 <1550000000>;
 		clock-latency-ns = <20000000>;
 	};
 	opp-1600000000 {

@@ -210,6 +210,15 @@ static const struct taurus_pll_param taurus_pll_param_table[] = {
 	{ .pll = 80, .prediv = 2, .divn = 160, },
 };
 
+/* CPLL only, with a 25 MHz reference. Keep FPLL/EPLL unchanged. */
+static const struct taurus_pll_param taurus_cpu_extended_pll_table[] = {
+	{ .pll = 52, .prediv = 4, .divn = 208, },
+	{ .pll = 54, .prediv = 4, .divn = 216, },
+	{ .pll = 58, .prediv = 4, .divn = 232, },
+	{ .pll = 60, .prediv = 3, .divn = 180, },
+	{ .pll = 62, .prediv = 3, .divn = 186, },
+};
+
 static const struct taurus_cpu_strap_speed taurus_cpu_strap_speed_table[] = {
 	{ .pll = 48, .div = 3, },
 	{ .pll = 50, .div = 2, },
@@ -239,7 +248,9 @@ static const struct taurus_cpu_strap_speed taurus_cpu_rate_table[] = {
 	{ .pll = 52, .div = 1, },
 	{ .pll = 54, .div = 1, },
 	{ .pll = 56, .div = 1, },
+	{ .pll = 58, .div = 1, },
 	{ .pll = 60, .div = 1, },
+	{ .pll = 62, .div = 1, },
 	{ .pll = 64, .div = 1, },
 };
 
@@ -350,6 +361,24 @@ static bool taurus_pll_lookup_param(unsigned long mult, u32 *prediv, u32 *divn)
 			*divn = n;
 			return true;
 		}
+	}
+
+	return false;
+}
+
+static bool taurus_cpu_lookup_extended_pll(u32 mult, u32 *prediv, u32 *divn)
+{
+	const struct taurus_pll_param *param;
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(taurus_cpu_extended_pll_table); i++) {
+		param = &taurus_cpu_extended_pll_table[i];
+		if (param->pll != mult)
+			continue;
+
+		*prediv = param->prediv;
+		*divn = param->divn;
+		return true;
 	}
 
 	return false;
@@ -973,13 +1002,10 @@ static int taurus_cpu_apply_rate_locked(struct taurus_cpu_daemon *cpud,
 	if (!cpud->extended_opps && mult > 48 && div == 1)
 		return -EINVAL;
 
-	/* Keep the extra CPLL ratios out of the shared FPLL/EPLL table. */
-	if (mult == 52 || mult == 54 || mult == 60) {
-		prediv = 3;
-		divn = mult * prediv;
-	} else if (!taurus_pll_lookup_param(mult, &prediv, &divn)) {
+	if (!taurus_pll_lookup_param(mult, &prediv, &divn) &&
+	    (!cpud->extended_opps ||
+	     !taurus_cpu_lookup_extended_pll(mult, &prediv, &divn)))
 		return -EINVAL;
-	}
 
 	cplldiv = taurus_clk_read(cpud->regs, TAURUS_REG_CPLLDIV);
 	cpll0 = taurus_clk_read(cpud->regs, TAURUS_REG_CPLL0);

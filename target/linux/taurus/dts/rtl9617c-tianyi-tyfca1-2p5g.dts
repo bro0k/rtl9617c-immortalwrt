@@ -2,8 +2,6 @@
 
 /dts-v1/;
 
-/* RTL9607DM locks up above 1050 MHz. See the board OPP table below. */
-#undef TAURUS_CPU_OC
 #include "rtk-taurus.dtsi"
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/linux-event-codes.h>

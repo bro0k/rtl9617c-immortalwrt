@@ -50,34 +50,18 @@ make menuconfig
 make -j$(nproc)
 ```
 
-## Experimental CPU frequencies (opt-in)
+## Experimental CPU frequencies
 
-In the manual builder, enable **cpu_oc** for a single profile or `all`.
-Leave the PON LuCI app selected for the trial controls. For a local build,
-after initializing the rtl9617c feed submodules and before building packages:
+PT1500, PT1570 and TYFZA1 images include CPU frequencies from 1250 to
+1600 MHz in 50 MHz steps by default. The initial fixed frequency remains
+1000 MHz. TYFCA1 retains its 700 MHz recommendation and 1050 MHz ceiling.
+The clock driver requires a 25 MHz reference for the extra rates.
 
-```sh
-git -C feeds/rtl9617c/luci-app-rtl9617c-pon apply "$PWD/.github/patches/taurus-cpu-trial.patch"
-make TAURUS_CPU_OC=1 -j"$(nproc)"
-```
-
-The build flag adds 1250 through 1600 MHz in 50 MHz steps to the
-CPU frequency table. TYFCA1 keeps its own 1050 MHz ceiling because higher
-rates have caused hard lockups on RTL9607DM. Default builds retain the
-original OPP tables. Neither mode changes voltage, boot straps or the
-first-boot policy.
-
-Under **System → CPU Frequency**, choose a fixed frequency above the board
-recommendation and try it before saving. A trial lasts until you restore
-the saved policy, reapply settings or reboot. **Save & Apply** makes the
-selection persistent after confirmation. There is no automatic rollback.
-A fixed clock that survives a short trial may still fail under load.
-
-These are experimental clock settings on a fixed rail. Dynamic governors
-can reach the configured maximum without a manual trial, and performance mode
-can select it immediately. LuCI warns before saving either policy above
-the board recommendation. This warning does not enforce a trial.
-Instability can cause crashes, data loss or a boot loop after saving. Keep a recovery image and a way to reset the
+These rates have not been validated across boards at the fixed 0.92 V
+supply. The performance governor can select 1600 MHz immediately. Dynamic
+governors can reach it under load if no lower limit is configured. Check
+saved governor settings before upgrading. Instability can cause crashes,
+data loss or boot loops. Keep a recovery image and a way to reset the
 configuration before testing.
 
 ## Flashing & Recovery

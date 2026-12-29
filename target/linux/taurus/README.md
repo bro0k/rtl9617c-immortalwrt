@@ -57,12 +57,20 @@ PT1500, PT1570 and TYFZA1 images include CPU frequencies from 1250 to
 1000 MHz. TYFCA1 retains its 700 MHz recommendation and 1050 MHz ceiling.
 The clock driver requires a 25 MHz reference for the extra rates.
 
-These rates have not been validated across boards at the fixed 0.92 V
-supply. The performance governor can select 1600 MHz immediately. Dynamic
-governors can reach it under load if no lower limit is configured. Check
-saved governor settings before upgrading. Instability can cause crashes,
-data loss or boot loops. Keep a recovery image and a way to reset the
-configuration before testing.
+With the init script from [LuCI PR #4](https://github.com/crysister/luci-app-rtl9617c-pon/pull/4),
+selecting or restoring the performance governor first sets the policy
+maximum to the highest supported step at or below 1200 MHz. Manual fixed
+frequencies remain available up to 1600 MHz on boards with extended rates.
+
+The kernel does not enforce this 1200 MHz policy limit. Older components
+or direct sysfs changes can let performance immediately select 1600 MHz.
+Dynamic governors can also reach 1600 MHz under load unless configured
+with a lower maximum. Check the installed component version, saved
+governor and frequency limits before upgrading.
+
+The extended rates have not been validated across boards at the fixed
+0.92 V supply. Instability can cause crashes, data loss or boot loops.
+Keep a recovery image and a way to reset the configuration before testing.
 
 ## Flashing & Recovery
 
